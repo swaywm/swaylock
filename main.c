@@ -181,6 +181,41 @@ void damage_state(struct swaylock_state *state) {
 	}
 }
 
+static double seconds_between(struct timespec a, struct timespec b) {
+	return (b.tv_sec - a.tv_sec) + (b.tv_nsec - a.tv_nsec) / 1e9;
+}
+
+static double suspended_seconds(void) {
+#ifdef CLOCK_BOOTTIME
+	// Unlike CLOCK_MONOTONIC, CLOCK_BOOTTIME keeps counting during suspend
+	struct timespec mono, boot;
+	clock_gettime(CLOCK_MONOTONIC, &mono);
+	clock_gettime(CLOCK_BOOTTIME, &boot);
+	return seconds_between(mono, boot);
+#else
+	return 0;
+#endif
+}
+
+static void grace_begin(struct swaylock_state *state) {
+	clock_gettime(CLOCK_MONOTONIC, &state->grace_start);
+	state->grace_suspended = suspended_seconds();
+}
+
+double grace_remaining(struct swaylock_state *state) {
+	if (state->args.grace == 0 || state->grace_start.tv_sec == 0) {
+		return 0;
+	}
+	// A suspend ends the grace period, so that the session wakes up locked
+	if (suspended_seconds() - state->grace_suspended > 0.1) {
+		return 0;
+	}
+	struct timespec now;
+	clock_gettime(CLOCK_MONOTONIC, &now);
+	double remaining = state->args.grace - seconds_between(state->grace_start, now);
+	return remaining > 0 ? remaining : 0;
+}
+
 static void handle_wl_output_geometry(void *data, struct wl_output *wl_output,
 		int32_t x, int32_t y, int32_t width_mm, int32_t height_mm,
 		int32_t subpixel, const char *make, const char *model,
@@ -339,6 +374,19 @@ static char *join_args(char **argv, int argc) {
 	return res;
 }
 
+static uint32_t parse_grace(const char *arg) {
+	char *end;
+	errno = 0;
+	long seconds = strtol(arg, &end, 10);
+	if (errno || end == arg || *end || seconds < 0 || seconds > 3600) {
+		// Better to always require the password than not to lock
+		swaylock_log(LOG_ERROR, "Invalid grace period '%s' (expected 0-3600 "
+				"seconds), locking without one", arg);
+		return 0;
+	}
+	return seconds;
+}
+
 static void load_image(char *arg, struct swaylock_state *state) {
 	// [[<output>]:]<path>
 	struct swaylock_image *image = calloc(1, sizeof(struct swaylock_image));
@@ -459,6 +507,7 @@ static int parse_options(int argc, char **argv, struct swaylock_state *state,
 		LO_CAPS_LOCK_KEY_HL_COLOR,
 		LO_FONT,
 		LO_FONT_SIZE,
+		LO_GRACE,
 		LO_IND_IDLE_VISIBLE,
 		LO_IND_RADIUS,
 		LO_IND_X_POSITION,
@@ -498,6 +547,7 @@ static int parse_options(int argc, char **argv, struct swaylock_state *state,
 		{"ignore-empty-password", no_argument, NULL, 'e'},
 		{"daemonize", no_argument, NULL, 'f'},
 		{"ready-fd", required_argument, NULL, 'R'},
+		{"grace", required_argument, NULL, LO_GRACE},
 		{"help", no_argument, NULL, 'h'},
 		{"image", required_argument, NULL, 'i'},
 		{"disable-caps-lock-text", no_argument, NULL, 'L'},
@@ -598,6 +648,8 @@ static int parse_options(int argc, char **argv, struct swaylock_state *state,
 			"Sets the font of the text.\n"
 		"  --font-size <size>               "
 			"Sets a fixed font size for the indicator text.\n"
+		"  --grace <seconds>                "
+			"Count down after locking; until then any key or click unlocks.\n"
 		"  --indicator-idle-visible         "
 			"Sets the indicator to show even if idle.\n"
 		"  --indicator-radius <radius>      "
@@ -712,6 +764,11 @@ static int parse_options(int argc, char **argv, struct swaylock_state *state,
 		case 'R':
 			if (state) {
 				state->args.ready_fd = strtol(optarg, NULL, 10);
+			}
+			break;
+		case LO_GRACE:
+			if (state) {
+				state->args.grace = parse_grace(optarg);
 			}
 			break;
 		case 'i':
@@ -1264,6 +1321,10 @@ int main(int argc, char **argv) {
 	sigaction(SIGUSR1, &sa, NULL);
 
 	state.run_display = true;
+	if (state.args.grace > 0) {
+		grace_begin(&state);
+		damage_state(&state);
+	}
 	while (state.run_display) {
 		errno = 0;
 		if (wl_display_flush(state.display) == -1 && errno != EAGAIN) {

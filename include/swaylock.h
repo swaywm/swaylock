@@ -2,6 +2,7 @@
 #define _SWAYLOCK_H
 #include <stdbool.h>
 #include <stdint.h>
+#include <time.h>
 #include <wayland-client.h>
 #include "background-image.h"
 #include "cairo.h"
@@ -68,6 +69,7 @@ struct swaylock_args {
 	bool show_failed_attempts;
 	bool daemonize;
 	int ready_fd;
+	uint32_t grace; // seconds, 0 to always require the password
 	bool indicator_idle_visible;
 };
 
@@ -98,6 +100,8 @@ struct swaylock_state {
 	uint32_t highlight_start; // position of highlight; 2048 = 1 full turn
 	int failed_attempts;
 	bool run_display, locked;
+	struct timespec grace_start; // zero until the session is locked
+	double grace_suspended; // time spent suspended when the grace period began
 	struct ext_session_lock_manager_v1 *ext_session_lock_manager_v1;
 	struct ext_session_lock_v1 *ext_session_lock_v1;
 };
@@ -137,6 +141,8 @@ void swaylock_handle_key(struct swaylock_state *state,
 
 void render(struct swaylock_surface *surface);
 void damage_state(struct swaylock_state *state);
+// Seconds during which any key still unlocks without a password, 0 if none
+double grace_remaining(struct swaylock_state *state);
 void clear_password_buffer(struct swaylock_password *pw);
 void schedule_auth_idle(struct swaylock_state *state);
 

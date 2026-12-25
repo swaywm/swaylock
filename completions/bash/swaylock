@@ -37,6 +37,7 @@ _swaylock()
     --disable-caps-lock-text
     --font
     --font-size
+    --grace
     --help
     --hide-keyboard-layout
     --ignore-empty-password

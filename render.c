@@ -102,8 +102,9 @@ void render(struct swaylock_surface *surface) {
 	// It is possible for the surface scale to change even if the wl_buffer size hasn't
 	wl_surface_set_buffer_scale(surface->surface, surface->scale);
 
+	// Keep redrawing the countdown, and once more to clear it when it's over
+	surface->dirty = grace_remaining(state) > 0;
 	render_frame(surface);
-	surface->dirty = false;
 	surface->frame = wl_surface_frame(surface->surface);
 	wl_callback_add_listener(surface->frame, &surface_frame_listener, surface);
 	wl_surface_commit(surface->surface);
@@ -140,14 +141,19 @@ static bool render_frame(struct swaylock_surface *surface) {
 	char attempts[4]; // like i3lock: count no more than 999
 	char *text = NULL;
 	const char *layout_text = NULL;
+	char countdown[16];
+	double grace = grace_remaining(state);
 
-	bool draw_indicator = state->args.show_indicator &&
+	bool draw_indicator = grace > 0 || (state->args.show_indicator &&
 		(state->auth_state != AUTH_STATE_IDLE ||
 			state->input_state != INPUT_STATE_IDLE ||
-			state->args.indicator_idle_visible);
+			state->args.indicator_idle_visible));
 
 	if (draw_indicator) {
-		if (state->input_state == INPUT_STATE_CLEAR) {
+		if (grace > 0) {
+			snprintf(countdown, sizeof(countdown), "%d", (int)ceil(grace));
+			text = countdown;
+		} else if (state->input_state == INPUT_STATE_CLEAR) {
 			// This message has highest priority
 			text = "Cleared";
 		} else if (state->auth_state == AUTH_STATE_VALIDATING) {
@@ -272,13 +278,17 @@ static bool render_frame(struct swaylock_surface *surface) {
 
 		// Draw ring
 		cairo_set_line_width(cairo, arc_thickness);
+		double ring = grace > 0 ? grace / state->args.grace : 1;
 		cairo_arc(cairo, buffer_width / 2, buffer_diameter / 2, arc_radius,
-				0, 2 * M_PI);
+				-M_PI / 2, -M_PI / 2 + 2 * M_PI * ring);
 		set_color_for_state(cairo, state, &state->args.colors.ring);
 		cairo_stroke(cairo);
 
 		// Draw a message
 		configure_font_drawing(cairo, state, surface->subpixel, arc_radius);
+		if (grace > 0) {
+			cairo_set_font_size(cairo, arc_radius * 0.8);
+		}
 		set_color_for_state(cairo, state, &state->args.colors.text);
 
 		if (text) {

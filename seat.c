@@ -79,6 +79,10 @@ static void keyboard_key(void *data, struct wl_keyboard *wl_keyboard,
 		uint32_t serial, uint32_t time, uint32_t key, uint32_t _key_state) {
 	struct swaylock_seat *seat = data;
 	struct swaylock_state *state = seat->state;
+	if (_key_state == WL_KEYBOARD_KEY_STATE_PRESSED && grace_remaining(state) > 0) {
+		state->run_display = false;
+		return;
+	}
 	if (state->xkb.state == NULL) {
 		return;
 	}
@@ -165,7 +169,10 @@ static void wl_pointer_motion(void *data, struct wl_pointer *wl_pointer,
 
 static void wl_pointer_button(void *data, struct wl_pointer *wl_pointer,
 		uint32_t serial, uint32_t time, uint32_t button, uint32_t state) {
-	// Who cares
+	struct swaylock_seat *seat = data;
+	if (state == WL_POINTER_BUTTON_STATE_PRESSED && grace_remaining(seat->state) > 0) {
+		seat->state->run_display = false;
+	}
 }
 
 static void wl_pointer_axis(void *data, struct wl_pointer *wl_pointer,
@@ -217,7 +224,7 @@ static void seat_handle_capabilities(void *data, struct wl_seat *wl_seat,
 	}
 	if ((caps & WL_SEAT_CAPABILITY_POINTER)) {
 		seat->pointer = wl_seat_get_pointer(wl_seat);
-		wl_pointer_add_listener(seat->pointer, &pointer_listener, NULL);
+		wl_pointer_add_listener(seat->pointer, &pointer_listener, seat);
 	}
 	if ((caps & WL_SEAT_CAPABILITY_KEYBOARD)) {
 		seat->keyboard = wl_seat_get_keyboard(wl_seat);

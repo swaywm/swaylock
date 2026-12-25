@@ -49,6 +49,12 @@ Locks your Wayland session.
 	At this point, the compositor guarantees that no security sensitive content
 	is visible on-screen.
 
+*--grace* <seconds>
+	After locking, show a countdown for the given number of seconds (0-3600).
+	Until it ends, anyone can unlock the session *without a password* by
+	pressing any key or mouse button. Suspending the system ends the countdown.
+	The default is 0, which always requires the password.
+
 *-h, --help*
 	Show help message and quit.
 
