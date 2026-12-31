@@ -339,7 +339,7 @@ static char *join_args(char **argv, int argc) {
 	return res;
 }
 
-static void load_image(char *arg, struct swaylock_state *state) {
+static void load_image(char *arg, struct swaylock_state *state, bool in_config) {
 	// [[<output>]:]<path>
 	struct swaylock_image *image = calloc(1, sizeof(struct swaylock_image));
 	char *separator = strchr(arg, ':');
@@ -382,7 +382,11 @@ static void load_image(char *arg, struct swaylock_state *state) {
 		memmove(ptr + 1, ptr, strlen(ptr) + 1);
 		*ptr = '\\';
 	}
-	if (wordexp(image->path, &p, 0) == 0) {
+	// A command in the config file is on purpose, for example to choose an image
+	// with $(uname -n). On the command line, the shell has already run such
+	// commands, so what is left can only be part of the name of a file.
+	// If the expansion fails, the path is used as it is.
+	if (wordexp(image->path, &p, in_config ? 0 : WRDE_NOCMD) == 0) {
 		// An expansion can yield no words (e.g. an empty or unset variable).
 		// Use an empty path then: loading it fails below, without falling
 		// back to the unexpanded string.
@@ -452,7 +456,7 @@ enum line_mode {
 };
 
 static int parse_options(int argc, char **argv, struct swaylock_state *state,
-		enum line_mode *line_mode, char **config_path) {
+		enum line_mode *line_mode, char **config_path, bool in_config) {
 	enum long_option_codes {
 		LO_BS_HL_COLOR = 256,
 		LO_CAPS_LOCK_BS_HL_COLOR,
@@ -716,7 +720,7 @@ static int parse_options(int argc, char **argv, struct swaylock_state *state,
 			break;
 		case 'i':
 			if (state) {
-				load_image(optarg, state);
+				load_image(optarg, state, in_config);
 			}
 			break;
 		case 'k':
@@ -1023,7 +1027,7 @@ static int load_config(char *path, struct swaylock_state *state,
 		}
 		sprintf(flag, "--%s", line);
 		char *argv[] = {"swaylock", flag};
-		result = parse_options(2, argv, state, line_mode, NULL);
+		result = parse_options(2, argv, state, line_mode, NULL, true);
 		free(flag);
 		if (result != 0) {
 			break;
@@ -1124,7 +1128,7 @@ int main(int argc, char **argv) {
 	set_default_colors(&state.args.colors);
 
 	char *config_path = NULL;
-	int result = parse_options(argc, argv, NULL, NULL, &config_path);
+	int result = parse_options(argc, argv, NULL, NULL, &config_path, false);
 	if (result != 0) {
 		free(config_path);
 		return result;
@@ -1145,7 +1149,7 @@ int main(int argc, char **argv) {
 
 	if (argc > 1) {
 		swaylock_log(LOG_DEBUG, "Parsing CLI Args");
-		int result = parse_options(argc, argv, &state, &line_mode, NULL);
+		int result = parse_options(argc, argv, &state, &line_mode, NULL, false);
 		if (result != 0) {
 			free(state.args.font);
 			return result;
